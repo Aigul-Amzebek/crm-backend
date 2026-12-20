@@ -1,35 +1,42 @@
 import express from "express";
+import mongoose from "mongoose";
+import "dotenv/config";
 
 const app = express();
 const PORT = 3000;
 
 app.use(express.json());
 
-interface Client {
-  id: number;
-  name: string;
-}
+// Модель клиента
+const clientSchema = new mongoose.Schema({
+  name: {
+    type: String,
+    required: true,
+    trim: true
+  }
+});
 
-const clients: Client[] = [
-  { id: 1, name: "Алия" }
-];
+const ClientModel = mongoose.model("Client", clientSchema);
 
-let nextId = 2;
-
-// Проверка работоспособности сервера
+// Проверка сервера
 app.get("/api/health", (req, res) => {
-  res.status(200).json({
-    status: "ok"
-  });
+  res.status(200).json({ status: "ok" });
 });
 
-// Получение списка клиентов
-app.get("/api/clients", (req, res) => {
-  res.status(200).json(clients);
+// Получение клиентов
+app.get("/api/clients", async (req, res) => {
+  try {
+    const clients = await ClientModel.find();
+    res.status(200).json(clients);
+  } catch (error) {
+    res.status(500).json({
+      error: "Ошибка получения клиентов"
+    });
+  }
 });
 
-// Добавление нового клиента
-app.post("/api/clients", (req, res) => {
+// Создание клиента
+app.post("/api/clients", async (req, res) => {
   const name = req.body?.name;
 
   if (typeof name !== "string" || name.trim() === "") {
@@ -39,17 +46,44 @@ app.post("/api/clients", (req, res) => {
     return;
   }
 
-  const newClient: Client = {
-    id: nextId++,
-    name: name.trim()
-  };
+  try {
+    const newClient = await ClientModel.create({
+      name: name.trim()
+    });
 
-  clients.push(newClient);
-
-  res.status(201).json(newClient);
+    res.status(201).json(newClient);
+  } catch (error) {
+    res.status(500).json({
+      error: "Ошибка сохранения клиента"
+    });
+  }
 });
 
-// Запуск сервера
-app.listen(PORT, () => {
-  console.log(`Server is running: http://localhost:${PORT}`);
-});
+// Подключение MongoDB и запуск сервера
+async function startServer() {
+  try {
+    const uri = process.env.MONGODB_URI;
+
+    if (!uri) {
+      throw new Error("MONGODB_URI not found");
+    }
+
+    await mongoose.connect(uri);
+
+    console.log("MongoDB connected successfully");
+
+    app.listen(PORT, () => {
+      console.log(`Server is running: http://localhost:${PORT}`);
+    });
+
+  } catch (error) {
+    console.error(
+      "MongoDB connection failed:",
+      error instanceof Error ? error.name : "Unknown error"
+    );
+
+    process.exit(1);
+  }
+}
+
+startServer();
