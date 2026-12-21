@@ -8,6 +8,31 @@ const PORT = Number(process.env.PORT || 3000);
 
 app.use(express.json());
 
+// Reuse the MongoDB connection across requests in a warm Vercel function.
+let connection: Promise<typeof mongoose> | null = null;
+async function connectDatabase() {
+  if (mongoose.connection.readyState === 1) return;
+  const uri = process.env.MONGODB_URI;
+  if (!uri) throw new Error("MONGODB_URI not found");
+  if (!connection) {
+    connection = mongoose.connect(uri, { serverSelectionTimeoutMS: 8000 }).catch((error) => {
+      connection = null;
+      throw error;
+    });
+  }
+  await connection;
+}
+
+app.use("/api", async (_req, res, next) => {
+  try {
+    await connectDatabase();
+    next();
+  } catch (error) {
+    console.error("MongoDB connection failed:", error instanceof Error ? error.name : "Unknown error");
+    res.status(503).json({ error: "Database unavailable" });
+  }
+});
+
 // Модель клиента
 const clientSchema = new mongoose.Schema({
   name: {
@@ -113,13 +138,7 @@ app.put("/api/clients/:id", saveClient);
 // Подключение MongoDB и запуск сервера
 async function startServer() {
   try {
-    const uri = process.env.MONGODB_URI;
-
-    if (!uri) {
-      throw new Error("MONGODB_URI not found");
-    }
-
-    await mongoose.connect(uri);
+    await connectDatabase();
 
     console.log("MongoDB connected successfully");
 
@@ -137,4 +156,9 @@ async function startServer() {
   }
 }
 
-startServer();
+// Vercel invokes the exported Express app; local runs start an HTTP server.
+if (process.env.VERCEL !== "1") {
+  void startServer();
+}
+
+export default app;
